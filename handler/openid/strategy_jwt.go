@@ -177,11 +177,24 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 			}
 		}
 
-		// If acr_values was requested but no acr value was provided in the ID token, fall back to level 0 which means least
-		// confidence in authentication.
-		if requester.GetRequestForm().Get("acr_values") != "" && claims.AuthenticationContextClassReference == "" {
-			claims.AuthenticationContextClassReference = "0"
-		}
+		// Deliberately no acr fallback here.
+		//
+		// Upstream substituted "0" whenever acr_values was requested and the
+		// provider supplied no acr. OIDC Core defines "0" as authentication that
+		// "did not meet the requirements of ISO/IEC 29115 level 1", with "no
+		// confidence that the same person is actually there" - so asserting it
+		// after a successful password login is untrue, and it is untrue in the
+		// direction that causes harm: a resource server enforcing acr reads "0" as
+		// unmet, challenges again, and the client re-authorizes into a loop.
+		//
+		// The claim is OPTIONAL in OIDC Core. Omitting it says "this provider is
+		// not telling you the authentication context", which is accurate when the
+		// provider supplied none, and lets a relying party apply its own default.
+		// Substituting the weakest defined value invents an assertion the provider
+		// never made.
+		//
+		// A provider that wants a floor can set claims.AuthenticationContextClassReference
+		// itself before generating the token.
 
 		if tokenHintString := requester.GetRequestForm().Get("id_token_hint"); tokenHintString != "" {
 			tokenHint, err := h.Signer.Decode(ctx, tokenHintString)
