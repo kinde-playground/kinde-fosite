@@ -177,11 +177,30 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 			}
 		}
 
-		// If acr_values was requested but no acr value was provided in the ID token, fall back to level 0 which means least
-		// confidence in authentication.
-		if requester.GetRequestForm().Get("acr_values") != "" && claims.AuthenticationContextClassReference == "" {
-			claims.AuthenticationContextClassReference = "0"
-		}
+		// Deliberately no acr fallback here.
+		//
+		// Upstream substituted "0" whenever acr_values was requested and the
+		// provider supplied no acr. OIDC Core section 2 does not define "0" as
+		// "unknown": it means the authentication did not meet ISO/IEC 29115 level
+		// 1, and it carries the normative consequence that such authentications
+		// SHOULD NOT be used to authorize access to any resource of any monetary
+		// value. Asserting that after a successful login is untrue, and untrue in
+		// the direction that costs the user access.
+		//
+		// The condition keyed off the client's request parameter, not off anything
+		// about the authentication actually performed, so any client that merely
+		// sent acr_values caused every consumer of the resulting token to be told
+		// the login was level 0. It also fired only when the claim was already
+		// empty, so it could never correct a wrong value - only overwrite a
+		// provider's considered decision not to assert one.
+		//
+		// Omission is what the spec provides for: acr_values requests acr as a
+		// Voluntary Claim (section 3.1.2.1), and where an acr requirement cannot be
+		// met the remedy is to treat the authentication as failed (section
+		// 5.5.1.1), never to substitute a weaker value.
+		//
+		// A provider that wants a floor can set claims.AuthenticationContextClassReference
+		// itself before generating the token.
 
 		if tokenHintString := requester.GetRequestForm().Get("id_token_hint"); tokenHintString != "" {
 			tokenHint, err := h.Signer.Decode(ctx, tokenHintString)
