@@ -180,18 +180,24 @@ func (h DefaultStrategy) GenerateIDToken(ctx context.Context, lifespan time.Dura
 		// Deliberately no acr fallback here.
 		//
 		// Upstream substituted "0" whenever acr_values was requested and the
-		// provider supplied no acr. OIDC Core defines "0" as authentication that
-		// "did not meet the requirements of ISO/IEC 29115 level 1", with "no
-		// confidence that the same person is actually there" - so asserting it
-		// after a successful password login is untrue, and it is untrue in the
-		// direction that causes harm: a resource server enforcing acr reads "0" as
-		// unmet, challenges again, and the client re-authorizes into a loop.
+		// provider supplied no acr. OIDC Core section 2 does not define "0" as
+		// "unknown": it means the authentication did not meet ISO/IEC 29115 level
+		// 1, and it carries the normative consequence that such authentications
+		// SHOULD NOT be used to authorize access to any resource of any monetary
+		// value. Asserting that after a successful login is untrue, and untrue in
+		// the direction that costs the user access.
 		//
-		// The claim is OPTIONAL in OIDC Core. Omitting it says "this provider is
-		// not telling you the authentication context", which is accurate when the
-		// provider supplied none, and lets a relying party apply its own default.
-		// Substituting the weakest defined value invents an assertion the provider
-		// never made.
+		// The condition keyed off the client's request parameter, not off anything
+		// about the authentication actually performed, so any client that merely
+		// sent acr_values caused every consumer of the resulting token to be told
+		// the login was level 0. It also fired only when the claim was already
+		// empty, so it could never correct a wrong value - only overwrite a
+		// provider's considered decision not to assert one.
+		//
+		// Omission is what the spec provides for: acr_values requests acr as a
+		// Voluntary Claim (section 3.1.2.1), and where an acr requirement cannot be
+		// met the remedy is to treat the authentication as failed (section
+		// 5.5.1.1), never to substitute a weaker value.
 		//
 		// A provider that wants a floor can set claims.AuthenticationContextClassReference
 		// itself before generating the token.
